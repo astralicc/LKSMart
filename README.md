@@ -4,49 +4,88 @@ A desktop Point-of-Sale (POS) and Retail Management application built with **C# 
 
 ## Overview
 
-**LKS Mart** provides role-based workflows for retail store operations across three user roles:
-
-- **Admin (`MainFormAdmin`)**:
-  - **User Management (`UcKelolaUser`)**: Create, update, and delete user accounts across `Admin`, `Gudang`, and `Kasir` roles.
-  - **Sales Reports (`UcKelolaLaporan`)**: Filter and review transaction history by date range, including transaction number, date, total payment, cashier name, and customer name.
-  - **Activity Logs (`UcLogAktivitas`)**: Monitor user activity timestamps and filter logs by date range.
-- **Gudang / Warehouse (`MainFormGudang`)**:
-  - **Inventory Management (`UcKelolaBarang`)**: Add, edit, and delete product records (`Kode Barang`, `Nama Barang`, `Jumlah Barang`, `Satuan`, `Expired Date`, and `Harga Satuan`).
-- **Kasir / Cashier (`MainFormKasir`)**:
-  - **Transaction & POS (`UcKelolaTransaksi`)**: Select products, enter customer details, manage an in-memory shopping cart (`Keranjang`), calculate totals, discounts, and change in Indonesian Rupiah (`Rp.`), and record transactions.
-- **Authentication (`FormLogin`, `FormRegister`)**:
-  - Role-based login routing to the appropriate dashboard, plus self-service user registration with role selection and password visibility toggle.
+**LKS Mart** provides role-based workflows for retail store operations across three user roles (`Admin`, `Gudang`, and `Kasir`), backed by a shared SQL Server database (`LKSMartDB`). Each role is routed after login to its dedicated shell window, which hosts modular `UserControl` views inside a content panel.
 
 ---
 
-## Screen Showcase
+## Screen Showcase & Layer Breakdown
 
-### Authentication
+### 1. Authentication Layer
 
 | Login (`FormLogin`) | Register (`FormRegister`) |
 | :---: | :---: |
 | ![Login Screen](docs/screenshots/01-login.png) | ![Register Screen](docs/screenshots/02-register.png) |
 
-### Admin Dashboard (`MainFormAdmin`)
+- **Login (`FormLogin`)**:
+  - Validates `Username` and `Password` against `tbl_user` via `LKSMartDBContext`.
+  - Includes a **Show Password** toggle (`UseSystemPasswordChar`) and a **Batal** button with confirmation to clear inputs.
+  - Routes authenticated users based on `TipeUser` to `MainFormAdmin` (`Admin`), `MainFormGudang` (`Gudang`), or `MainFormKasir` (`Kasir`).
+  - Links directly to `FormRegister` for new account creation.
+- **Register (`FormRegister`)**:
+  - Allows creating a new user account with `Username`, `Role` (`Admin`, `Kasir`, `Gudang`), `Nama`, `Nomor Telepon`, `Alamat`, and `Password`.
+  - Checks for empty required fields and duplicate usernames in `tbl_user` before persisting the new `TblUser` record and redirecting back to `FormLogin`.
+
+---
+
+### 2. Admin Layer (`MainFormAdmin`)
+
+`MainFormAdmin` provides a persistent sidebar with active-tab highlighting to switch between three administrative `UserControl` views, plus a **Logout** button that returns to `FormLogin`.
 
 #### Kelola User (`UcKelolaUser`)
 ![Admin - Kelola User](docs/screenshots/03-admin-kelola-user.png)
 
+- **What it does**: Full CRUD management for system users (`tbl_user`).
+- **How it works**:
+  - Displays all users in a `DataGridView` (`ID`, `Tipe User`, `Nama`, `Alamat`, `Nomor Telepon`).
+  - Clicking a row populates the form fields (`Tipe User`, `Nama`, `Telepon`, `Alamat`, `Username`, `Password`) for editing or deletion.
+  - **Tambah (`+`)**: Validates non-empty fields and numeric-only phone numbers (`^[0-9]+$`), then inserts a new `TblUser`.
+  - **Edit (pencil)**: Updates the selected `TblUser` record by ID.
+  - **Hapus**: Prompts for confirmation before deleting the selected user from `tbl_user`.
+
 #### Log Aktivitas (`UcLogAktivitas`)
 ![Admin - Log Aktivitas](docs/screenshots/04-admin-log-aktivitas.png)
+
+- **What it does**: Audits user activity history recorded in `tbl_log`.
+- **How it works**:
+  - Joins `tbl_log` with `tbl_user` to display `Num` (`IdLog`), `Username`, `Waktu` (timestamp), and `Aktivitas` (action description).
+  - **Filter**: Filters log entries between `Dari Tanggal` and `Sampai Tanggal` (validating that the start date is not after the end date).
 
 #### Laporan Penjualan (`UcKelolaLaporan`)
 ![Admin - Laporan Penjualan](docs/screenshots/05-admin-kelola-laporan.png)
 
-### Gudang Dashboard (`MainFormGudang`)
+- **What it does**: Queries and displays sales transaction reports from `tbl_transaksi`.
+- **How it works**:
+  - **Filter**: Queries `tbl_transaksi` within the selected `Dari Tanggal` – `Sampai Tanggal` date range and joins `tbl_pelanggan` to show `No. Transaksi`, `Tanggal Transaksi`, `Total Transaksi`, `Nama Kasir`, and `Nama Pelanggan`.
+  - Validates that `Dari Tanggal` is not greater than `Sampai Tanggal` before querying.
+
+---
+
+### 3. Gudang / Warehouse Layer (`MainFormGudang`)
 
 #### Kelola Barang (`UcKelolaBarang`)
 ![Gudang - Kelola Barang](docs/screenshots/06-gudang-kelola-barang.png)
 
-### Kasir Dashboard (`MainFormKasir`)
+- **What it does**: Full CRUD inventory management for store products (`tbl_barang`).
+- **How it works**:
+  - Displays all products in a `DataGridView` (`Kode Barang`, `Nama Barang`, `Expired Data`, `Jumlah Barang`, `Satuan`, `Harga Satuan`).
+  - Clicking a row loads the item's details into the editor fields.
+  - **Tambah / Edit**: Validates non-empty `Kode Barang`, `Nama Barang`, `Satuan`, non-negative `Jumlah Barang` and `Harga Satuan`, and ensures `Expired Date` is not in the past (`< DateTime.Today`).
+  - **Delete**: Confirms with the user before removing the selected `TblBarang` record.
+
+---
+
+### 4. Kasir / Cashier Layer (`MainFormKasir`)
 
 #### Kelola Transaksi (`UcKelolaTransaksi`)
 ![Kasir - Kelola Transaksi](docs/screenshots/07-kasir-kelola-transaksi.png)
+
+- **What it does**: Point-of-Sale (POS) interface for building a customer cart, applying discounts, processing cash payment, and saving transactions with atomic stock deduction.
+- **How it works**:
+  - **Item Selection & Cart (`Keranjang`)**: Loads products from `tbl_barang` into `Pilih Menu` (`KodeBarang - NamaBarang`), auto-fills `Harga Satuan`, and computes line-item `Total Harga` as `Kuantitas` changes. Clicking **Tambah** checks available stock and adds/merges items into the in-memory `BindingList<Keranjang>` grid.
+  - **Discount & Totals**: Automatically calculates subtotal, applies a **10% discount** (`Diskon`) when subtotal is `>= Rp. 100.000`, and displays the final `Total Harga`.
+  - **Payment (`Bayar`)**: Validates that `Uang` (cash tendered) covers the grand total and calculates `Kembalian` (change).
+  - **Checkout (`Simpan`)**: Runs a database transaction (`BeginTransaction`) that looks up or creates the customer in `tbl_pelanggan` (when `Telepon` is provided), generates a daily sequential transaction number (`TRyyyyMMdd-001`), deducts `JumlahBarang` from `tbl_barang`, and inserts `TblTransaksi` rows into `tbl_transaksi`.
+  - **Reset**: Clears the cart, customer inputs, and payment state.
 
 ---
 
@@ -57,7 +96,7 @@ LKSMart/
 ├── LKSMart.slnx                     # Visual Studio solution file
 ├── .gitignore                       # Git ignore rules for .NET / Visual Studio
 ├── docs/
-│   └── screenshots/                 # Application screen captures
+│   └── screenshots/                 # Full-screen captures of all application layers
 └── LKSMart/
     ├── LKSMart.csproj               # .NET 10 WinForms project & NuGet packages
     ├── Program.cs                   # Application entry point (launches FormLogin)
@@ -102,7 +141,7 @@ LKSMart/
 ### 1. Clone the Repository
 
 ```bash
-git clone <your-repository-url>
+git clone https://github.com/astralicc/LKSMart.git
 cd LKSMart
 ```
 
